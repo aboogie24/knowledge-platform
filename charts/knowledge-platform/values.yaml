@@ -95,6 +95,13 @@ mcpServer:
     tag: "latest"
     pullPolicy: IfNotPresent
 
+  # Bearer token clients must present to /mcp. Leave existingSecret empty and the endpoint is open to anyone who
+  # can reach it, so set it whenever the ingress is enabled. Create the Secret yourself, for example:
+  #   kubectl -n <namespace> create secret generic knowledge-mcp-auth --from-literal=MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+  auth:
+    existingSecret: ""
+    key: MCP_AUTH_TOKEN
+
   service:
     type: ClusterIP
     port: 3000
