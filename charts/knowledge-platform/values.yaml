@@ -73,7 +73,8 @@ ingestionWorker:
     enabled: true
   llm:
     useAnthropic: true
-    anthropicModel: claude-sonnet-5-5
+    # Must be a model that accepts a forced tool call, which Graphiti relies on: not Sonnet 5.5, Opus 5.5 or Fable.
+    anthropicModel: claude-sonnet-5
     openaiModel: gpt-4o-mini
   graphitiThrottleSeconds: 0
   redis:
@@ -184,7 +185,8 @@ graphApi:
 
   llm:
     useAnthropic: true
-    anthropicModel: claude-sonnet-5-5
+    # Must be a model that accepts a forced tool call, which Graphiti relies on: not Sonnet 5.5, Opus 5.5 or Fable.
+    anthropicModel: claude-sonnet-5
     openaiModel: gpt-4o-mini
 
   extraEnv: []
