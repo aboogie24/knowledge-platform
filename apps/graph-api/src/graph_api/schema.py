@@ -87,14 +87,14 @@ class GraphStats:
 
 @strawberry.type
 class Query:
-    def _client(self, info):
+    def _client(self, info: strawberry.Info):
         client = info.context.get("graphiti")
         if not client:
             raise RuntimeError("Graphiti client not configured")
         return client
 
     @strawberry.field
-    async def entities(self, info, limit: int = 50, search: Optional[str] = None) -> list[Entity]:
+    async def entities(self, info: strawberry.Info, limit: int = 50, search: Optional[str] = None) -> list[Entity]:
         """Search entities by text query (uses Graphiti search_)."""
         query = search or "*"
         client = self._client(info)
@@ -104,7 +104,7 @@ class Query:
 
     @strawberry.field
     async def entity(
-        self, info, uuid: Optional[str] = None, name: Optional[str] = None
+        self, info: strawberry.Info, uuid: Optional[str] = None, name: Optional[str] = None
     ) -> Optional[Entity]:
         """Lookup entity by UUID (preferred) or by name via search."""
         client = self._client(info)
@@ -124,7 +124,7 @@ class Query:
 
     @strawberry.field
     async def relationships(
-        self, info, limit: int = 50, entity_name: Optional[str] = None
+        self, info: strawberry.Info, limit: int = 50, entity_name: Optional[str] = None
     ) -> list[Relationship]:
         """Return relationships via search (optionally centered on entity name)."""
         query = entity_name or "*"
@@ -134,7 +134,7 @@ class Query:
         return [to_relationship(edge) for edge in edges][:limit]
 
     @strawberry.field
-    async def search_entities(self, info, pattern: str, limit: int = 20) -> list[Entity]:
+    async def search_entities(self, info: strawberry.Info, pattern: str, limit: int = 20) -> list[Entity]:
         """Search entities by pattern."""
         client = self._client(info)
         results = await client.search_(query=pattern, config=get_default_search_config(limit))
@@ -143,7 +143,7 @@ class Query:
 
     @strawberry.field
     async def entity_graph(
-        self, info, center_name: str, depth: int = 2, limit: int = 50
+        self, info: strawberry.Info, center_name: str, depth: int = 2, limit: int = 50
     ) -> list[Relationship]:
         """Fetch a small graph centered around a name (uses search_ BFS)."""
         client = self._client(info)
@@ -153,14 +153,14 @@ class Query:
         return [to_relationship(edge) for edge in results.edges or []][:limit]
 
     @strawberry.field
-    async def episodes(self, info, limit: int = 20) -> list[Episode]:
+    async def episodes(self, info: strawberry.Info, limit: int = 20) -> list[Episode]:
         """Return most recent episodes."""
         client = self._client(info)
         eps = await get_recent_episodes(client, limit=limit)
         return [to_episode(ep) for ep in eps]
 
     @strawberry.field
-    async def stats(self, info) -> GraphStats:
+    async def stats(self, info: strawberry.Info) -> GraphStats:
         """Approximate graph stats from a broad search."""
         client = self._client(info)
         results = await client.search_(query="*", config=get_default_search_config(50))
