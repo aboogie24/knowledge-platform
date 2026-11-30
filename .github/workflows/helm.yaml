@@ -36,6 +36,7 @@ jobs:
         run: |
           helm repo add meilisearch https://meilisearch.github.io/meilisearch-kubernetes
           helm repo add neo4j https://neo4j.github.io/helm-charts
+          helm repo add bitnami https://charts.bitnami.com/bitnami
 
       - name: Bump chart version (patch)
         run: |
@@ -80,6 +81,7 @@ jobs:
         run: |
           helm repo add meilisearch https://meilisearch.github.io/meilisearch-kubernetes
           helm repo add neo4j https://neo4j.github.io/helm-charts
+          helm repo add bitnami https://charts.bitnami.com/bitnami
 
       - name: Bump chart version (patch)
         run: |
@@ -208,7 +210,23 @@ jobs:
         run: |
           helm repo add meilisearch https://meilisearch.github.io/meilisearch-kubernetes
           helm repo add neo4j https://neo4j.github.io/helm-charts
+          helm repo add bitnami https://charts.bitnami.com/bitnami
 
+      # The same bump the package job applies, so the chart released here carries the same version as the one
+      # pushed to Harbor from this commit, not the one before it.
+      - name: Bump chart version (patch)
+        run: |
+          chart_dir=charts/${{ env.CHART_NAME }}
+          current=$(yq e '.version' "${chart_dir}/Chart.yaml")
+          base=${current%%-*}
+          IFS=. read -r major minor patch <<<"$base"
+          patch=$((patch+1))
+          new="${major}.${minor}.${patch}"
+          yq e -i ".version = \"${new}\"" "${chart_dir}/Chart.yaml"
+          echo "Chart version: ${new}"
+
+      # chart-releaser packages the chart itself and, unlike `helm dependency update`, refuses a dependency whose
+      # repository has not been added by name. Every repository in Chart.yaml must be listed in the step above.
       - name: Run chart-releaser
         uses: helm/chart-releaser-action@v1.6.0
         with:
