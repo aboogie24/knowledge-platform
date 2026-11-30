@@ -35,7 +35,7 @@ spec:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: ingestion-worker
-          image: "{{ $imageRepo }}:{{ .Values.ingestionWorker.image.tag }}"
+          image: "{{ $imageRepo }}:{{ .Values.ingestionWorker.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.ingestionWorker.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}

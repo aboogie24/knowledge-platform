@@ -12,8 +12,9 @@ ingestionWorker:
   replicaCount: 1
 
   image:
-    repository: aboogie24/knowledge-ingestion-worker
-    tag: "latest"
+    repository: ghcr.io/aboogie24/knowledge-platform-ingestion-worker
+    # Empty: the image published with this chart version. Set it only to run a different build.
+    tag: ""
     pullPolicy: IfNotPresent
 
   # GitHub Configuration
@@ -91,8 +92,9 @@ mcpServer:
   replicaCount: 1
 
   image:
-    repository: aboogie24/knowledge-mcp-server
-    tag: "latest"
+    repository: ghcr.io/aboogie24/knowledge-platform-mcp-server
+    # Empty: the image published with this chart version. Set it only to run a different build.
+    tag: ""
     pullPolicy: IfNotPresent
 
   # Bearer token clients must present to /mcp ("Authorization: Bearer <token>").
@@ -141,8 +143,9 @@ graphApi:
   replicaCount: 1
 
   image:
-    repository: aboogie24/knowledge-graph-api
-    tag: "latest"
+    repository: ghcr.io/aboogie24/knowledge-platform-graph-api
+    # Empty: the image published with this chart version. Set it only to run a different build.
+    tag: ""
     pullPolicy: IfNotPresent
 
   service:
