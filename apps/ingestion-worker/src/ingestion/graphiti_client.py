@@ -44,6 +44,7 @@ def create_graphiti_client(prefer_openai: bool = False) -> Graphiti:
             config=LLMConfig(
                 api_key=settings.anthropic_api_key,
                 model=settings.anthropic_model,
+                small_model=settings.anthropic_small_model,
             )
         )
 

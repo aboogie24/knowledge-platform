@@ -40,7 +40,10 @@ class Settings(BaseSettings):
     openai_api_key: str = Field(default="")
     openai_model: str = Field(default="gpt-4o-mini")
     anthropic_api_key: str = Field(default="")
-    anthropic_model: str = Field(default="claude-sonnet-4-20250514")
+    # Model names are retired over time; a retired one fails every call with a 404. Keep these current.
+    anthropic_model: str = Field(default="claude-sonnet-5-5")
+    # Used by Graphiti for its simpler steps.
+    anthropic_small_model: str = Field(default="claude-haiku-5-5")
     use_anthropic: bool = Field(default=True)
     graphiti_throttle_seconds: float = Field(
         default=0.0,

@@ -8,6 +8,9 @@ from typing import Any, Awaitable, Callable
 import structlog
 from redis import asyncio as redis_async
 
+# How long a read may take before the connection is treated as dead. Longer than any blocking read.
+READ_TIMEOUT_SECONDS = 30
+
 logger = structlog.get_logger()
 
 
@@ -32,7 +35,16 @@ class RedisStreams:
 
     async def connect(self):
         """Connect and ensure consumer group exists."""
-        self.redis = redis_async.from_url(self.redis_url, decode_responses=True)
+        # The read timeout must be longer than the longest blocking read below. Recent versions of the client
+        # default it to five seconds, the same as the wait in consume_forever, so every idle wait ended in
+        # "Timeout reading from ..." and a dropped connection.
+        self.redis = redis_async.from_url(
+            self.redis_url,
+            decode_responses=True,
+            socket_timeout=READ_TIMEOUT_SECONDS,
+            socket_connect_timeout=10,
+            health_check_interval=30,
+        )
         try:
             await self.redis.xgroup_create(self.stream, self.group, id="$", mkstream=True)
             logger.info("redis_group_created", stream=self.stream, group=self.group)
@@ -61,6 +73,8 @@ class RedisStreams:
 
     async def consume_forever(self, handler: Callable[[dict[str, Any]], Awaitable[None]], block_ms: int = 5000):
         """Consume events using XREADGROUP and dispatch to handler."""
+        # A wait may never outlast the connection's read timeout.
+        block_ms = min(block_ms, (READ_TIMEOUT_SECONDS - 5) * 1000)
         if not self.redis:
             raise RuntimeError("Redis not connected")
 
