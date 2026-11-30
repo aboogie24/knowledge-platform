@@ -15,7 +15,7 @@ import {
 import { MeiliSearch } from "meilisearch";
 import { createServer, IncomingMessage, ServerResponse } from "http";
 import { parse } from "url";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID, timingSafeEqual } from "crypto";
 import { pino, type LevelWithSilent } from "pino";
 import { READ_ONLY, callGraphTool, graphEnabled, graphTools, isGraphTool } from "./graph.js";
 
@@ -28,6 +28,8 @@ const config = {
     ? `${process.env.MEILI_INDEX_NAME}_chunks` 
     : "documents_chunks",
   port: parseInt(process.env.PORT || "3000"),
+  // Clients must send "Authorization: Bearer <token>" to use /mcp. Empty: the endpoint is open to anyone who can reach it.
+  authToken: (process.env.MCP_AUTH_TOKEN || "").trim(),
   logLevel: (process.env.LOG_LEVEL || "info") as LevelWithSilent,
 };
 
@@ -213,6 +215,17 @@ function createMCPServer(): Server {
   return server;
 }
 
+// Transport auth: a single shared bearer token. Both sides are hashed first so the comparison takes the same
+// time whatever was sent, and a token of the wrong length cannot be told apart from a wrong token.
+const digest = (value: string) => createHash("sha256").update(value).digest();
+function authorized(req: IncomingMessage): boolean {
+  if (!config.authToken) return true;
+  const header = req.headers.authorization || "";
+  const match = /^Bearer\s+(.+)$/i.exec(Array.isArray(header) ? header[0] ?? "" : header);
+  if (!match) return false;
+  return timingSafeEqual(digest(match[1].trim()), digest(config.authToken));
+}
+
 // Session management for stateful connections
 const sessions = new Map<string, { server: Server; transport: StreamableHTTPServerTransport }>();
 
@@ -291,7 +304,7 @@ const httpServer = createServer(async (req, res) => {
   // CORS headers for browser clients
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, mcp-session-id");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, mcp-session-id");
   
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -311,6 +324,13 @@ const httpServer = createServer(async (req, res) => {
 
   // MCP endpoint
   if (url.pathname === "/mcp") {
+    // Checked on every request, an existing session's included: a session id alone is not proof of anything.
+    if (!authorized(req)) {
+      logger.warn({ method: req.method, hasHeader: Boolean(req.headers.authorization) }, "Rejected an MCP request without a valid bearer token");
+      res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": 'Bearer error="invalid_token"' });
+      res.end(JSON.stringify({ error: "invalid_token", error_description: "Send the MCP auth token as: Authorization: Bearer <token>" }));
+      return;
+    }
     try {
       await handleMCPRequest(req, res);
     } catch (error: any) {
@@ -328,7 +348,10 @@ const httpServer = createServer(async (req, res) => {
 });
 
 httpServer.listen(config.port, () => {
-  logger.info({ port: config.port, meilisearch: config.meilisearchUrl, graphTools: graphEnabled }, "MCP HTTP server started");
+  logger.info({ port: config.port, meilisearch: config.meilisearchUrl, graphTools: graphEnabled, auth: Boolean(config.authToken) }, "MCP HTTP server started");
+  if (!config.authToken) {
+    logger.warn("MCP_AUTH_TOKEN is not set: anyone who can reach this port can search the knowledge base. Set it, or keep the port off untrusted networks.");
+  }
 });
 
 // Graceful shutdown
