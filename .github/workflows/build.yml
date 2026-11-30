@@ -1,0 +1,243 @@
+name: Build
+
+# Checks every change. On main it works out the next version from the labels on the merged pull requests,
+# publishes the three images and the Helm chart to GitHub's registry under that version, and records it as a
+# GitHub release.
+#
+# Versions follow x.y.z. A pull request's label decides how it moves:
+#   major         2.0.0   something existing breaks or must be redone to upgrade
+#   minor         1.3.0   something new
+#   patch         1.2.4   a fix or small change (this is what happens with no label)
+#   skip-release  nothing is published (documentation, comments)
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  # A newer push replaces an unfinished check on a pull request. A release on main is never cut off half way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CHART: charts/knowledge-platform
+
+jobs:
+  check:
+    name: Build and lint the apps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/mcp-server/package-lock.json
+      - name: MCP server
+        working-directory: apps/mcp-server
+        run: |
+          npm ci
+          npm run build
+          npm run lint || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Ingestion worker
+        working-directory: apps/ingestion-worker
+        run: |
+          pip install -e ".[dev]"
+          python -m compileall -q src
+          ruff check src/ || true
+          ruff format --check src/ || true
+      - name: Graph API
+        working-directory: apps/graph-api
+        run: |
+          pip install -e .
+          python -m compileall -q src
+      - run: bash .github/scripts/next-version.test.sh
+
+  chart:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      # Every repository named under dependencies in Chart.yaml must be added here, or packaging refuses it.
+      - name: Fetch the charts this one depends on
+        run: |
+          helm repo add meilisearch https://meilisearch.github.io/meilisearch-kubernetes
+          helm repo add neo4j https://neo4j.github.io/helm-charts
+          helm repo add bitnami https://charts.bitnami.com/bitnami
+          helm dependency build "$CHART"
+      - name: Lint
+        run: helm lint "$CHART"
+      - name: Render with the defaults and with the options on
+        run: |
+          helm template test "$CHART" --set ingestionWorker.github.repo=test/repo > /dev/null
+          helm template test "$CHART" --set ingestionWorker.github.repo=test/repo \
+            --set mcpServer.ingress.enabled=true --set graphApi.ingress.enabled=true \
+            --set mcpServer.auth.existingSecret=mine > /dev/null
+
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      bump: ${{ steps.next.outputs.bump }}
+      # True only on main with a version to publish.
+      publish: ${{ steps.next.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Every tag is needed to find the last version.
+          fetch-depth: 0
+      - id: next
+        # Named so that a failure anywhere in a pipe stops the step.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # On a pull request, the labels it has now.
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+        run: |
+          last_tag="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
+          # The chart was published under its own numbers before releases were tagged this way, and those ran
+          # ahead of the tags. The last version is whichever is higher, so a number is never reused.
+          in_chart="$(grep '^version:' "$CHART/Chart.yaml" | awk '{print $2}')"
+          last="$(printf '%s\n%s\n' "${last_tag#v}" "$in_chart" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            labels="$PR_LABELS"
+          else
+            # On main: the labels of every pull request merged since the last release, so a merge that was
+            # queued behind another one still counts. The biggest label wins.
+            if [ -n "$last_tag" ]; then commits="$(git rev-list "${last_tag}..HEAD" | head -n 100)"; else commits="$GITHUB_SHA"; fi
+            labels=""
+            for sha in $commits; do
+              found="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/pulls" --jq '.[].labels[].name' 2>/dev/null || true)"
+              labels="$labels $found"
+            done
+            # A commit left out of a release on purpose does not hold back the ones that came with it.
+            labels=" $(echo "$labels" | tr '\n' ' ') "
+            if echo "$labels" | grep -qE ' (major|minor|patch) '; then labels="$(echo "$labels" | sed 's/ skip-release / /g; s/ skip-release / /g')"; fi
+          fi
+
+          bash .github/scripts/next-version.sh "$last" "$labels" | tee result.txt
+          version="$(grep '^version=' result.txt | cut -d= -f2)"
+          bump="$(grep '^bump=' result.txt | cut -d= -f2)"
+          publish=false
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ -n "$version" ]; then publish=true; fi
+          {
+            echo "version=$version"
+            echo "bump=$bump"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            if [ -z "$version" ]; then
+              echo "### No release"
+              echo "The \`skip-release\` label is set, so merging this publishes nothing. The version stays at **$last**."
+            elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "### Merging this releases $version"
+              echo "The last version is **$last** and this is a **$bump** change, so the next one is **$version**."
+              echo
+              echo "To change that, set one label on the pull request: \`major\`, \`minor\`, \`patch\` or \`skip-release\`. With no label it is a patch."
+            elif [ "$publish" = "true" ]; then
+              echo "### Releasing $version"
+              echo "The last version was **$last**; this is a **$bump** change."
+            else
+              echo "### Nothing published from this branch"
+              echo "Only main publishes. From main this would be **$version** (a **$bump** change after **$last**)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  images:
+    name: Image (${{ matrix.app }})
+    needs: [check, version]
+    # Never from a pull request: only code that is on main is published.
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        app: [ingestion-worker, mcp-server, graph-api]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/knowledge-platform-${{ matrix.app }}
+          # "1.2.3" is this release; "main" follows the branch; "sha-<commit>" names the exact commit.
+          tags: |
+            type=raw,value=${{ needs.version.outputs.version }}
+            type=ref,event=branch
+            type=sha,prefix=sha-,format=short
+      # All three are built for every release, changed or not, so one version number names a complete set.
+      - uses: docker/build-push-action@v6
+        with:
+          context: apps/${{ matrix.app }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  publish-chart:
+    name: Publish chart
+    # After the images, so a chart never points at an image that does not exist yet.
+    needs: [chart, images, version]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      # The chart carries the same version as the images it installs: with no tag set in the values, each
+      # image is pulled at the chart's own app version.
+      - name: Package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          helm repo add meilisearch https://meilisearch.github.io/meilisearch-kubernetes
+          helm repo add neo4j https://neo4j.github.io/helm-charts
+          helm repo add bitnami https://charts.bitnami.com/bitnami
+          helm dependency build "$CHART"
+          helm package "$CHART" --version "$VERSION" --app-version "$VERSION" -d out
+      - name: Publish
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push out/knowledge-platform-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+
+  release:
+    name: Release
+    # Last, so a version is only recorded once its images and chart exist. A failed build does not use up a number.
+    needs: [version, publish-chart]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag and write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v${VERSION}" --generate-notes

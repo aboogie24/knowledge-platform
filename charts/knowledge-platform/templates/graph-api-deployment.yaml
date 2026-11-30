@@ -33,7 +33,7 @@ spec:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: graph-api
-          image: "{{ $imageRepo }}:{{ .Values.graphApi.image.tag }}"
+          image: "{{ $imageRepo }}:{{ .Values.graphApi.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.graphApi.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
