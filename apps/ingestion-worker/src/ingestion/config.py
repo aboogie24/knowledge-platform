@@ -41,7 +41,10 @@ class Settings(BaseSettings):
     openai_model: str = Field(default="gpt-4o-mini")
     anthropic_api_key: str = Field(default="")
     # Model names are retired over time; a retired one fails every call with a 404. Keep these current.
-    anthropic_model: str = Field(default="claude-sonnet-5-5")
+    # Graphiti asks for its answers by forcing a tool call (`tool_choice` naming the tool). Claude Sonnet 5.5,
+    # Opus 5.5 and the Fable models refuse that with a 400, so the model here must be one that accepts it:
+    # Claude Sonnet 5 and Claude Haiku 5.5 do. Check this before moving to a newer model.
+    anthropic_model: str = Field(default="claude-sonnet-5")
     # Used by Graphiti for its simpler steps.
     anthropic_small_model: str = Field(default="claude-haiku-5-5")
     use_anthropic: bool = Field(default=True)
