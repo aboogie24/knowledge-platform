@@ -165,6 +165,9 @@ async function handleSearchDocs(args: {
     attributesToHighlight: ["content", "title", "description"],
     highlightPreTag: "**",
     highlightPostTag: "**",
+    // A short passage around the match, not the whole page.
+    attributesToCrop: ["content"],
+    cropLength: 60,
     attributesToRetrieve: [
       "id",
       "title",
@@ -194,7 +197,7 @@ async function handleSearchDocs(args: {
       tags: hit.tags || [],
       source_url: hit.source_url,
       updated_at: hit.updated_at,
-      snippet: hit._formatted?.description || hit._formatted?.content?.slice(0, 300) || "",
+      snippet: hit._formatted?.content || hit._formatted?.description || "",
     })),
   };
 }
