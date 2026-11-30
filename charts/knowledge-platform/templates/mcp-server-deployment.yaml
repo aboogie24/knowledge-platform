@@ -50,13 +50,13 @@ spec:
                   name: {{ default (include "knowledge-platform.fullname" .) .Values.secrets.meilisearch.existingSecret | default (include "knowledge-platform.fullname" .) }}
                   key: MEILI_MASTER_KEY
                   optional: true
-            {{- with .Values.mcpServer.auth.existingSecret }}
-            # Clients must send this as "Authorization: Bearer <token>". Without it the endpoint is open.
+            {{- if or .Values.mcpServer.auth.existingSecret .Values.mcpServer.auth.create }}
+            # Clients must send this as "Authorization: Bearer <token>".
             - name: MCP_AUTH_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ . | quote }}
-                  key: {{ $.Values.mcpServer.auth.key | quote }}
+                  name: {{ include "knowledge-platform.mcpServer.authSecretName" . | quote }}
+                  key: {{ .Values.mcpServer.auth.key | quote }}
             {{- end }}
             {{- if .Values.graphApi.enabled }}
             # Lets the MCP server offer the graph tools. The Graph API itself stays inside the cluster.
