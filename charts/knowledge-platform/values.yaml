@@ -95,10 +95,14 @@ mcpServer:
     tag: "latest"
     pullPolicy: IfNotPresent
 
-  # Bearer token clients must present to /mcp. Leave existingSecret empty and the endpoint is open to anyone who
-  # can reach it, so set it whenever the ingress is enabled. Create the Secret yourself, for example:
-  #   kubectl -n <namespace> create secret generic knowledge-mcp-auth --from-literal=MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+  # Bearer token clients must present to /mcp ("Authorization: Bearer <token>").
   auth:
+    # true: the chart makes a Secret holding a random token the first time it is installed, and keeps that same
+    # token on every later upgrade. Read it with:
+    #   kubectl -n <namespace> get secret <release>-knowledge-platform-mcp-auth -o jsonpath='{.data.MCP_AUTH_TOKEN}' | base64 -d
+    # false: no Secret is made. With existingSecret empty as well, /mcp is open to anyone who can reach it.
+    create: true
+    # Use a Secret you made yourself instead of the generated one. When set, `create` is ignored.
     existingSecret: ""
     key: MCP_AUTH_TOKEN
 

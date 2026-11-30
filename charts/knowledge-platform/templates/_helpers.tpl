@@ -56,6 +56,17 @@ Component-specific names
 {{- printf "%s-mcp-server" (include "knowledge-platform.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/*
+The Secret holding the MCP server's bearer token: the owner's own, or the one this chart generates.
+*/}}
+{{- define "knowledge-platform.mcpServer.authSecretName" -}}
+{{- if .Values.mcpServer.auth.existingSecret -}}
+{{- .Values.mcpServer.auth.existingSecret -}}
+{{- else -}}
+{{- printf "%s-mcp-auth" (include "knowledge-platform.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "knowledge-platform.graphApi.fullname" -}}
 {{- printf "%s-graph-api" (include "knowledge-platform.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
