@@ -17,6 +17,7 @@ import { createServer, IncomingMessage, ServerResponse } from "http";
 import { parse } from "url";
 import { randomUUID } from "crypto";
 import { pino, type LevelWithSilent } from "pino";
+import { READ_ONLY, callGraphTool, graphEnabled, graphTools, isGraphTool } from "./graph.js";
 
 // Configuration
 const config = {
@@ -42,7 +43,7 @@ const meili = new MeiliSearch({
 });
 
 // Tool definitions
-const tools: Tool[] = [
+const searchTools: Tool[] = [
   {
     name: "search_docs",
     description: "Search the knowledge base for documents matching a query.",
@@ -92,6 +93,10 @@ const tools: Tool[] = [
     },
   },
 ];
+
+// Everything offered only reads, and says so, so a client can run it without asking its user each time.
+// The graph tools are listed only when the Graph API is configured.
+const tools: Tool[] = [...searchTools, ...(graphEnabled ? graphTools : [])].map((tool) => ({ ...tool, annotations: READ_ONLY }));
 
 // Tool handlers
 async function handleSearchDocs(args: { query: string; limit?: number; tags?: string[] }) {
@@ -179,7 +184,9 @@ function createMCPServer(): Server {
     
     try {
       let result: any;
-      switch (name) {
+      if (isGraphTool(name)) {
+        result = await callGraphTool(name, (args ?? {}) as Record<string, unknown>);
+      } else switch (name) {
         case "search_docs":
           result = await handleSearchDocs(args as any);
           break;
@@ -321,7 +328,7 @@ const httpServer = createServer(async (req, res) => {
 });
 
 httpServer.listen(config.port, () => {
-  logger.info({ port: config.port, meilisearch: config.meilisearchUrl }, "MCP HTTP server started");
+  logger.info({ port: config.port, meilisearch: config.meilisearchUrl, graphTools: graphEnabled }, "MCP HTTP server started");
 });
 
 // Graceful shutdown

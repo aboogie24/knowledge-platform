@@ -14,6 +14,7 @@ import {
 import { MeiliSearch } from "meilisearch";
 import { z } from "zod";
 import { pino, type LevelWithSilent } from "pino";
+import { READ_ONLY, callGraphTool, graphEnabled, graphTools, isGraphTool } from "./graph.js";
 
 // Configuration
 const config = {
@@ -328,7 +329,8 @@ async function main() {
 
   // Handle tool listing
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    return { tools };
+    // Everything offered only reads, and says so. The graph tools are listed only when the Graph API is configured.
+    return { tools: [...tools, ...(graphEnabled ? graphTools : [])].map((tool) => ({ ...tool, annotations: READ_ONLY })) };
   });
 
   // Handle tool calls
@@ -340,7 +342,9 @@ async function main() {
     try {
       let result: any;
 
-      switch (name) {
+      if (isGraphTool(name)) {
+        result = await callGraphTool(name, (args ?? {}) as Record<string, unknown>);
+      } else switch (name) {
         case "search_docs":
           result = await handleSearchDocs(args as any);
           break;
