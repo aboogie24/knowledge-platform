@@ -275,12 +275,23 @@ class DocumentParser:
 
     def _parse_tags(self, tags) -> list[str]:
         """Parse tags from various formats."""
+        # Brackets and quotes are dropped from each tag: a line such as `tags: "[neo4j, graphiti]"` or a stray
+        # bracket in the frontmatter would otherwise leave a tag like "graphiti]".
+        def clean(tag) -> str:
+            return str(tag).strip().strip("[]\"'").strip()
+
         if isinstance(tags, list):
-            return [str(t).strip() for t in tags if t]
-        if isinstance(tags, str):
+            items = tags
+        elif isinstance(tags, str):
             # Handle comma or space separated
-            return [t.strip() for t in re.split(r"[,\s]+", tags) if t.strip()]
-        return []
+            items = re.split(r"[,\s]+", tags)
+        else:
+            return []
+        seen: list[str] = []
+        for tag in (clean(t) for t in items if t):
+            if tag and tag not in seen:
+                seen.append(tag)
+        return seen
 
     def _parse_date(self, date_value) -> datetime | None:
         """Parse date from various formats."""

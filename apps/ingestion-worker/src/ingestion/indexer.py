@@ -78,6 +78,9 @@ class MeilisearchIndexer:
             "title",
             "path",
             "description",
+            # The plain text of the page. Without it a search can find a document but return nothing to read:
+            # no snippet, and no body from a lookup by id.
+            "content",
             "tags",
             "author",
             "source_url",

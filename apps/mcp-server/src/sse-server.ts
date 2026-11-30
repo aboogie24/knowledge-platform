@@ -101,6 +101,25 @@ const searchTools: Tool[] = [
 const tools: Tool[] = [...searchTools, ...(graphEnabled ? graphTools : [])].map((tool) => ({ ...tool, annotations: READ_ONLY }));
 
 // Tool handlers
+/** How many words of the page a search result shows around the match. */
+const SNIPPET_WORDS = 60;
+/** The most of one page returned by get_document. A longer page is cut and says so; search_chunks reaches the rest. */
+const DOCUMENT_CHARS = 15000;
+
+/** The passage around the match; the page's description when the index returns no text (an index set up before content was returned). */
+function snippetOf(hit: any): string {
+  return hit._formatted?.content || hit._formatted?.description || hit.description || "";
+}
+
+/** A document with its text, cut to a size a client can take in one answer. */
+function wholeDocument(doc: any) {
+  if (typeof doc?.content !== "string") {
+    return { ...doc, note: "This index does not return page text yet. Restart the ingestion worker so it updates the index settings." };
+  }
+  if (doc.content.length <= DOCUMENT_CHARS) return doc;
+  return { ...doc, content: doc.content.slice(0, DOCUMENT_CHARS), truncated: true, note: `The page is ${doc.content.length} characters long; this is the first ${DOCUMENT_CHARS}. Use search_chunks with document_id to find a passage further in.` };
+}
+
 async function handleSearchDocs(args: { query: string; limit?: number; tags?: string[] }) {
   const { query, limit = 10, tags } = args;
   const index = meili.index(config.indexName);
@@ -110,6 +129,10 @@ async function handleSearchDocs(args: { query: string; limit?: number; tags?: st
     attributesToHighlight: ["content", "title"],
     highlightPreTag: "**",
     highlightPostTag: "**",
+    // A short passage around the match, not the whole page.
+    attributesToCrop: ["content"],
+    cropLength: SNIPPET_WORDS,
+    attributesToRetrieve: ["id", "title", "path", "description", "tags", "source_url", "updated_at"],
   };
   
   if (tags?.length) {
@@ -125,7 +148,8 @@ async function handleSearchDocs(args: { query: string; limit?: number; tags?: st
       title: hit.title,
       path: hit.path,
       tags: hit.tags || [],
-      snippet: hit._formatted?.content?.slice(0, 300) || "",
+      source_url: hit.source_url,
+      snippet: snippetOf(hit),
     })),
   };
 }
@@ -148,10 +172,10 @@ async function handleSearchChunks(args: { query: string; limit?: number; documen
 async function handleGetDocument(args: { id: string }) {
   const index = meili.index(config.indexName);
   try {
-    return await index.getDocument(args.id);
+    return wholeDocument(await index.getDocument(args.id));
   } catch {
     const results = await index.search("", { filter: `path = "${args.id}"`, limit: 1 });
-    if (results.hits.length) return results.hits[0];
+    if (results.hits.length) return wholeDocument(results.hits[0]);
     throw new Error(`Document not found: ${args.id}`);
   }
 }
