@@ -73,7 +73,7 @@ ingestionWorker:
     enabled: true
   llm:
     useAnthropic: true
-    anthropicModel: claude-3-5-sonnet-20240620
+    anthropicModel: claude-sonnet-5-5
     openaiModel: gpt-4o-mini
   graphitiThrottleSeconds: 0
   redis:
@@ -184,7 +184,7 @@ graphApi:
 
   llm:
     useAnthropic: true
-    anthropicModel: claude-3-5-sonnet-20240620
+    anthropicModel: claude-sonnet-5-5
     openaiModel: gpt-4o-mini
 
   extraEnv: []
