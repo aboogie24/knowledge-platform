@@ -50,6 +50,11 @@ spec:
                   name: {{ default (include "knowledge-platform.fullname" .) .Values.secrets.meilisearch.existingSecret | default (include "knowledge-platform.fullname" .) }}
                   key: MEILI_MASTER_KEY
                   optional: true
+            {{- if .Values.graphApi.enabled }}
+            # Lets the MCP server offer the graph tools. The Graph API itself stays inside the cluster.
+            - name: GRAPH_API_URL
+              value: {{ printf "http://%s:%v" (include "knowledge-platform.graphApi.fullname" .) .Values.graphApi.service.port | quote }}
+            {{- end }}
             {{- with .Values.mcpServer.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
